@@ -1,0 +1,23 @@
+# Local environments and generated distribution files
+.venv/
+.python-runtime/
+__pycache__/
+*.py[cod]
+build/
+dist/
+installer-output/
+installer-test/
+installer-test*.log
+tools/innosetup/
+tools/innosetup-extracted/
+tools/innosetup-setup.exe
+tools/innounp-2/
+tools/innounp-2.zip
+tools/inno-install.log
+tools/MicrosoftEdgeWebview2Setup.exe
+desktop-error.log
+
+# Personal photos and restoration snapshots must never be uploaded
+data/
+.photo_flatten_state/
+
