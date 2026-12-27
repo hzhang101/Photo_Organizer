@@ -20,3 +20,4 @@ desktop-error.log
 # Personal photos and restoration snapshots must never be uploaded
 data/
 .photo_flatten_state/
+models/*.onnx

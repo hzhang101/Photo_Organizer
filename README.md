@@ -1,66 +1,66 @@
-# Photo Organizer and Restore Tool
+# Similar Photo Review
 
-This local tool organizes photos in a folder you select on the review webpage. It defaults to the project's `data/` folder. It compares files using SHA-256 content hashes, groups files with identical content, and keeps one copy of each.
+Photo Organizer helps you find and review similar photos on your own computer. It groups photos of related scenes taken within a maximum **20-minute total span**, suggests one photo to keep, and lets you make the final keep/move choice for every photo.
 
-## Features
+## How to use it
 
-- Choose a folder using the Windows folder picker and recursively scan its JPG, PNG, GIF, WebP, BMP, TIFF, and HEIC images.
-- Review each group, its thumbnails, original paths, and the proposed files to keep or remove. You must approve the plan before any files are changed.
-- Organize retained images as `selected-folder/year/month/filename.jpg`. A numeric suffix is added when different files would otherwise have the same destination name.
-- Back up the entire selected folder before each operation. Each folder has its own backup history under `.photo_flatten_state/`. Existing backups of `data/` remain available.
-- Restore the snapshot from before the latest organization. The folder's current contents are backed up first, and the webpage displays their backup location.
+1. Open **Photo Organizer** from the desktop shortcut, then click **Choose photo folder**.
+2. Choose **Fast: sharpness and exposure** or **Local AI aesthetic suggestion** under Ranking. Both modes use a local scene-similarity model; the ranking choice changes how the suggested keep is picked.
+3. Review each group. At most five photos appear in a row, and larger groups continue on another row. Click a photo for a larger view.
+4. Check **Keep** for each photo you want to retain. Unchecked photos are marked **Move to Deleted**. You can keep more than one photo in a group, or change any suggestion.
+5. Click **Confirm and proceed** and confirm the move. Kept photos remain in their original locations; unchecked photos move to `Deleted` inside the folder you selected. Original subfolders are preserved there, and a suffix is added to avoid overwriting an existing file.
 
-## Start from the desktop
+**Undo last move** restores the most recent batch to its original locations. It refuses to overwrite existing or changed files. Keep the `Deleted` folder and the app's move records if you may want to undo; deleting those files prevents recovery. The app skips the selected folder's `Deleted` directory in later scans.
 
-Double-click **Photo Organizer** on the Windows desktop. The review page opens in its own application window; click **Choose photo folder** to select the photos to review. Close the application window to shut down its local server. If an operation is in progress, wait for it to finish before closing.
+Photos without a reliable EXIF original capture time are shown separately and kept by default. File modification dates are not used as capture dates. Unreadable files are reported and left untouched. Capture times with recorded timezone offsets are compared after conversion to UTC; photos without offsets are compared separately because their timezones are unknown.
 
-The shortcut uses this project folder and its `.venv` environment, so keep the folder in its current location. It is a local shortcut, not a standalone installer.
+The similarity threshold is an estimate, not proof that photos show the same scene. Use **Broader matches** or **Stricter matches** to adjust it, and review the suggestions carefully. Fast ranking uses sharpness, exposure and resolution heuristics. AI aesthetic ranking uses a trained predictor, but artistic preference is subjective; neither mode reliably detects every blink, expression or blur.
 
-## Start the review page from PowerShell
+## Privacy and local models
 
-Open PowerShell and run the following from the project folder:
+No photos are sent to an online service. The Windows installer includes the local CLIP vision model and aesthetic predictor. The source version needs the models downloaded once; afterward analysis runs offline. The quantized CLIP model is approximately 89 MB. The `models` folder contains the model licenses, and `tools/download_models.py` downloads pinned model files and verifies their SHA-256 checksums. The ONNX file is excluded from Git because of its size.
+
+## Start the source version
+
+From the project folder in PowerShell:
 
 ```powershell
-.\.venv\Scripts\python.exe review_photos.py
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe tools\download_models.py
+.\.venv\Scripts\python.exe desktop_app.py
 ```
 
-Open <http://127.0.0.1:8765/> in your browser. Click **Choose photo folder** and select a folder in the Windows dialog. If the dialog is hidden behind another window, check the taskbar. The page displays the selected path and scans its contents.
-
-Review the destinations and copies marked for removal, then click **Approve and organize**. Opening or refreshing the webpage does not change your photos. If the folder changes after you review the plan, rescan and review it again.
+The old browser-only entry point, `review_photos.py`, also works. It serves the review page at <http://127.0.0.1:8765/> while the terminal stays open.
 
 ## Restore from PowerShell
 
-To restore the default `data/` folder:
+To undo the latest photo move for the default `data/` folder:
 
 ```powershell
 .\.venv\Scripts\python.exe restore_photos.py
 ```
 
-To restore another folder, provide its full path:
+For another folder, supply its full path:
 
 ```powershell
 .\.venv\Scripts\python.exe restore_photos.py "C:\Users\YourName\Pictures\My Photos"
 ```
 
-Restoration requires a snapshot created by an earlier organization. Keep `.photo_flatten_state/` so that the original folder structure can be restored.
+Older versions also created full-folder snapshots. To restore one of those, add `--legacy-snapshot`; the script asks for explicit confirmation because a legacy restore replaces the current folder after backing it up. Legacy snapshots remain separate from the new move history.
 
-## Windows installer
+## Windows installer and rebuild
 
-The 64-bit Windows installer is `installer-output/PhotoOrganizer-Setup-1.0.0.exe`. It installs the application for the current user and offers a desktop shortcut. Python is included; if Microsoft Edge WebView2 Runtime is missing, setup will download and install it, which requires an internet connection. The installer is not digitally signed, so Windows may display a security warning.
+The 64-bit Windows installer is `installer-output/PhotoOrganizer-Setup-1.1.1.exe`. It includes Python and both AI models, and offers a desktop shortcut. If Microsoft Edge WebView2 Runtime is missing, setup will download and install it, requiring internet. The installer is not digitally signed, so Windows may display a security warning.
 
-The installed application stores backups under `%LOCALAPPDATA%\Photo Organizer\backups`, separate from both the installed application and the development project's `.photo_flatten_state/`. Uninstalling the application leaves these backups in place. Backups made with the development version remain in the project folder and are not automatically imported.
+The installed app stores move records and older snapshot backups under `%LOCALAPPDATA%\Photo Organizer\backups`; uninstalling leaves those records and backups in place. The development version uses `.photo_flatten_state/` in the project folder. Histories are separate and are not automatically imported.
 
-To rebuild on 64-bit Windows using this project's portable Python environment, first install the build dependencies:
+To rebuild on 64-bit Windows with the project's portable Python environment:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install setuptools wheel
 .\.venv\Scripts\python.exe -m pip install --no-build-isolation -r requirements-build.txt
-```
-
-Install the Inno Setup compiler and download the official WebView2 Evergreen Bootstrapper to `tools\MicrosoftEdgeWebview2Setup.exe`. Then run:
-
-```powershell
+.\.venv\Scripts\python.exe tools\download_models.py
 .\build_installer.ps1 -InnoCompiler "C:\Path\To\Inno Setup\ISCC.exe"
 ```
 
-The build script verifies Microsoft's signature on the bootstrapper. The generated installer and the personal `data/` and `.photo_flatten_state/` folders are excluded by `.gitignore`. Before publishing to GitHub, review the repository contents and attach the installer to a GitHub Release separately.
+Install the Inno Setup compiler and place the official signed WebView2 Evergreen Bootstrapper at `tools\MicrosoftEdgeWebview2Setup.exe` first. The build script verifies the bootstrapper signature. The generated installer, personal photos and move/backup records are excluded by `.gitignore`.

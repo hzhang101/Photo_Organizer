@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Similar Photo Review</title>
+  <style>
+    :root { color-scheme: light; font-family: "Segoe UI", sans-serif; color: #1c1917; background: #f4f1ea; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header { background: #fff; border-bottom: 1px solid #d6d3d1; padding: 16px 24px; }
+    h1 { font-size: 20px; margin: 0 0 5px; }
+    .meta { color: #57534e; font-size: 13px; overflow-wrap: anywhere; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: end; margin-top: 14px; }
+    label.control { display: grid; gap: 4px; color: #44403c; font-size: 12px; }
+    button, select { border: 1px solid #a8a29e; background: #fff; color: #1c1917; padding: 9px 12px; border-radius: 6px; font-size: 14px; cursor: pointer; }
+    button.primary { background: #1d4ed8; color: white; border-color: #1d4ed8; }
+    button:disabled, select:disabled { opacity: .5; cursor: not-allowed; }
+    main { padding: 20px 24px 60px; max-width: 1600px; margin: auto; }
+    .notice { background: white; border: 1px solid #d6d3d1; border-radius: 6px; padding: 12px 14px; margin-bottom: 16px; line-height: 1.5; font-size: 14px; }
+    .group { background: #fffcf7; border: 1px solid #d6d3d1; border-radius: 6px; padding: 14px; margin-bottom: 16px; }
+    .group h2 { font-size: 15px; margin: 0 0 4px; }
+    .members { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+    .card { background: #fff; border: 1px solid #d6d3d1; border-radius: 5px; padding: 8px; min-width: 0; }
+    .preview-button { display: block; border: 0; padding: 0; width: 100%; background: #e7e5e4; }
+    .preview-button img { width: 100%; height: 160px; object-fit: contain; display: block; }
+    .choice { display: flex; align-items: center; gap: 7px; margin-top: 9px; font-size: 14px; font-weight: 600; }
+    .choice input { appearance: none; width: 18px; height: 18px; flex: 0 0 18px; margin: 0; border: 1px solid #9f1239; border-radius: 3px; cursor: pointer; background: linear-gradient(45deg, transparent 44%, #be123c 44%, #be123c 56%, transparent 56%), linear-gradient(-45deg, transparent 44%, #be123c 44%, #be123c 56%, transparent 56%); background-size: 10px 10px; background-position: center; background-repeat: no-repeat; }
+    .choice input:checked { appearance: auto; accent-color: #166534; background: none; }
+    .choice input:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 2px; }
+    .choice .remove { color: #9f1239; }
+    .badge { font-size: 12px; color: #166534; margin-top: 5px; }
+    details summary { cursor: pointer; font-weight: 600; margin: 20px 0 12px; }
+    dialog { border: 0; border-radius: 8px; padding: 12px; max-width: 96vw; max-height: 96vh; background: #111; color: white; }
+    dialog::backdrop { background: rgba(0,0,0,.78); }
+    dialog .dialog-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
+    dialog img { display: block; max-width: 92vw; max-height: 82vh; object-fit: contain; }
+    @media(max-width: 1050px) { .members { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media(max-width: 650px) { .members { grid-template-columns: repeat(2, minmax(0, 1fr)); } header, main { padding-left: 14px; padding-right: 14px; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Similar Photo Review</h1>
+    <div class="meta">Folder: <span id="folder">data</span></div>
+    <div class="meta" id="stats" role="status">Preparing to scan…</div>
+    <div class="controls">
+      <button id="choose" type="button">Choose photo folder…</button>
+      <label class="control">Ranking
+        <select id="ranking"><option value="fast">Fast: sharpness and exposure</option><option value="aesthetic">Local AI aesthetic suggestion</option></select>
+      </label>
+      <label class="control">Scene similarity
+        <select id="threshold"><option value="0.78">Broader matches</option><option value="0.84" selected>Balanced</option><option value="0.90">Stricter matches</option></select>
+      </label>
+      <button id="reload" type="button">Rescan</button>
+      <button id="restore" type="button" disabled>Undo last move</button>
+      <button id="execute" type="button" class="primary" disabled>Confirm and proceed</button>
+    </div>
+  </header>
+  <main>
+    <div class="notice">Similar scenes are grouped only when their capture times span at most 20 minutes. The first photo in each group is a suggestion, not a guarantee. Click the box to switch between <b>Keep</b> and <b>Delete</b>. Photos marked Delete move into this folder’s <b>Deleted</b> folder after confirmation. Click a photo to enlarge it. All analysis runs locally.</div>
+    <div id="groups"></div>
+  </main>
+  <dialog id="preview" aria-label="Enlarged photo">
+    <div class="dialog-head"><span id="preview-name"></span><button id="close-preview" type="button">Close</button></div>
+    <img id="preview-image" alt="Enlarged photo">
+  </dialog>
+  <script>
+    let selection = "default", token = null, plan = null, dirty = false, busy = false;
+    let currentFolder = "", previousRanking = "fast", previousThreshold = "0.84";
+    const $ = id => document.getElementById(id);
+    const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"}[char]));
+    const errorMessage = error => error?.message || String(error);
+    async function post(path, data) {
+      const response = await fetch(path, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(data)});
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Operation failed.");
+      return result;
+    }
+    function deletedChoices() { return [...document.querySelectorAll('input[data-photo]')].filter(input => !input.checked).map(input => input.dataset.photo); }
+    function updateActions() {
+      for (const id of ["choose", "ranking", "threshold", "reload"]) $(id).disabled = busy;
+      $("restore").disabled = busy || !plan?.has_undo;
+      const count = deletedChoices().length;
+      $("execute").disabled = busy || !token || count === 0;
+      $("execute").textContent = count ? `Confirm and move ${count} photo${count === 1 ? "" : "s"}` : "Confirm and proceed";
+      document.querySelectorAll('input[data-photo]').forEach(input => input.disabled = busy);
+    }
+    function imageUrl(path, full = false) {
+      return `/api/image?selection=${encodeURIComponent(selection)}&rel=${encodeURIComponent(path)}${full ? "&size=full" : ""}`;
+    }
+    function createGroup(group, index) {
+      const section = document.createElement("section");
+      section.className = "group";
+      const title = group.similar ? `Similar group ${index} · ${group.members.length} photos` : "Photo for individual review";
+      section.innerHTML = `<h2>${title}</h2><div class="meta">${escapeHtml(group.reason || "Capture times span no more than 20 minutes. Photos are ordered by the selected ranking.")}</div><div class="members"></div>`;
+      const row = section.querySelector(".members");
+      group.members.forEach((member, position) => {
+        const card = document.createElement("article");
+        card.className = "card";
+        card.innerHTML = `<button type="button" class="preview-button" aria-label="Enlarge ${escapeHtml(member.path)}"><img loading="lazy" src="${imageUrl(member.path)}" alt="${escapeHtml(member.path)}"></button>` +
+          `<label class="choice"><input type="checkbox" data-photo="${escapeHtml(member.path)}" ${member.keep ? "checked" : ""}><span>${member.keep ? "Keep" : "Delete"}</span></label>` +
+          (group.similar && position === 0 ? `<div class="badge">Suggested keep</div>` : "") +
+          `<div class="meta">${escapeHtml(member.path)}<br>${escapeHtml(member.taken_at || "Capture date unavailable")}<br>${member.width} × ${member.height} pixels</div>`;
+        const checkbox = card.querySelector("input");
+        checkbox.addEventListener("change", () => {
+          dirty = true;
+          const text = checkbox.nextElementSibling;
+          text.textContent = checkbox.checked ? "Keep" : "Delete";
+          text.className = checkbox.checked ? "" : "remove";
+          updateActions();
+        });
+        if (!checkbox.checked) checkbox.nextElementSibling.className = "remove";
+        card.querySelector(".preview-button").addEventListener("click", () => {
+          $("preview-name").textContent = member.path;
+          $("preview-image").src = imageUrl(member.path, true);
+          $("preview").showModal();
+        });
+        row.appendChild(card);
+      });
+      return section;
+    }
+    function render(result) {
+      plan = result; token = result.review_token; currentFolder = result.data_dir; dirty = false;
+      $("folder").textContent = currentFolder;
+      $("stats").textContent = `${result.total_files} photos · ${result.similar_groups} similar groups · ${result.undated_count} without capture dates · ${result.unreadable.length} unreadable`;
+      const container = $("groups"); container.replaceChildren();
+      const similar = result.groups.filter(group => group.similar);
+      const individual = result.groups.filter(group => !group.similar);
+      if (!similar.length) {
+        const note = document.createElement("div"); note.className = "notice";
+        note.textContent = "No similar groups found. Try broader matches if needed; inspect all suggestions before proceeding.";
+        container.appendChild(note);
+      }
+      similar.forEach((group, index) => container.appendChild(createGroup(group, index + 1)));
+      if (individual.length) {
+        const details = document.createElement("details"); details.open = true;
+        const summary = document.createElement("summary"); summary.textContent = `Individual photos (${individual.length}) — kept by default`;
+        details.appendChild(summary);
+        individual.forEach(group => details.appendChild(createGroup(group, 0)));
+        container.appendChild(details);
+      }
+      if (result.unreadable.length) {
+        const note = document.createElement("div"); note.className = "notice";
+        note.textContent = "Unreadable files were left untouched: " + result.unreadable.map(item => item.path + " (" + item.error + ")").join("; ");
+        container.appendChild(note);
+      }
+      updateActions();
+    }
+    async function reload() {
+      busy = true; token = null; plan = null; updateActions();
+      $("stats").textContent = "Scanning and comparing photos locally. This may take a while…";
+      try {
+        const params = new URLSearchParams({selection, ranking:$("ranking").value, threshold:$("threshold").value});
+        const response = await fetch("/api/plan?" + params);
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Scan failed.");
+        previousRanking = $("ranking").value; previousThreshold = $("threshold").value;
+        render(result);
+      } catch (error) {
+        $("groups").replaceChildren(); $("stats").textContent = errorMessage(error);
+        throw error;
+      } finally { busy = false; updateActions(); }
+    }
+    function discardChoices() { return !dirty || confirm("Discard your current keep/delete choices and scan again?"); }
+    $("choose").onclick = async () => {
+      if (!discardChoices()) return;
+      busy = true; updateActions();
+      try {
+        const result = window.pywebview?.api ? await window.pywebview.api.choose_folder() : await post("/api/choose-folder", {});
+        if (result.cancelled) return;
+        selection = result.selection; currentFolder = result.folder; $("folder").textContent = currentFolder;
+        await reload();
+      } catch (error) { alert(errorMessage(error)); }
+      finally { busy = false; updateActions(); }
+    };
+    $("reload").onclick = () => { if (discardChoices()) reload().catch(error => alert(errorMessage(error))); };
+    for (const id of ["ranking", "threshold"]) $(id).onchange = () => {
+      if (!discardChoices()) { $("ranking").value = previousRanking; $("threshold").value = previousThreshold; return; }
+      reload().catch(error => alert(errorMessage(error)));
+    };
+    $("execute").onclick = async () => {
+      const remove = deletedChoices();
+      if (!token || !remove.length || !confirm(`Move ${remove.length} selected photo(s) into the Deleted folder inside:\n${currentFolder}\n\nKept photos will stay in their original locations.`)) return;
+      busy = true; updateActions();
+      try {
+        const result = await post("/api/execute", {selection, review_token:token, delete:remove});
+        dirty = false;
+        alert(`Moved ${result.moved} photo(s) to:\n${result.folder}`);
+        await reload();
+      } catch (error) { token = null; alert(errorMessage(error) + "\nRescan before trying again."); }
+      finally { busy = false; updateActions(); }
+    };
+    $("restore").onclick = async () => {
+      if (!confirm(`Undo the most recent move in this folder?\n${currentFolder}\n\nFiles will not be overwritten.`)) return;
+      busy = true; updateActions();
+      try {
+        const result = await post("/api/restore", {selection});
+        dirty = false;
+        alert(`Restored ${result.restored} photo(s).` + (result.retained_copies ? ` ${result.retained_copies} extra copy/copies remain in Deleted for inspection.` : ""));
+        await reload();
+      } catch (error) { alert(errorMessage(error)); }
+      finally { busy = false; updateActions(); }
+    };
+    $("close-preview").onclick = () => $("preview").close();
+    $("preview").addEventListener("close", () => { $("preview-image").removeAttribute("src"); });
+    reload().catch(error => { $("stats").textContent = errorMessage(error); });
+  </script>
+</body>
+</html>

@@ -1,5 +1,5 @@
 #define AppName "Photo Organizer"
-#define AppVersion "1.0.0"
+#define AppVersion "1.1.1"
 #define AppExeName "PhotoOrganizer.exe"
 
 [Setup]
@@ -12,7 +12,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\installer-output
-OutputBaseFilename=PhotoOrganizer-Setup-1.0.0
+OutputBaseFilename=PhotoOrganizer-Setup-1.1.1
 SetupIconFile=..\photo_organizer.ico
 UninstallDisplayIcon={app}\{#AppExeName}
 Compression=lzma2
